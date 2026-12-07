@@ -1,5 +1,9 @@
-sudo docker buildx build --platform linux/amd64 -t koosoftware/anything-llm:ragmyai-v1.19.0.6 -f ./docker/Dockerfile .
-sudo docker push koosoftware/anything-llm:ragmyai-v1.19.0.6
+sudo docker buildx build --platform linux/amd64 -t koosoftware/anything-llm:ragmyai-v1.19.0.7 -f ./docker/Dockerfile .
+sudo docker push koosoftware/anything-llm:ragmyai-v1.19.0.7
+
+v1.9.0.7 (7-Dec-2026)
+----------------------
+- Added get vector-docs API
 
 v1.9.0.6 (26-Nov-2026)
 -----------------------
