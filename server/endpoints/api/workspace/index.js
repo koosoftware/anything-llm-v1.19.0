@@ -1147,6 +1147,8 @@ function apiWorkspaceEndpoints(app) {
   // ---------------------------------------------------------------------------
   // RagmyAI custom developer API (ported from ragmyai-v1.8.5.x):
   //  - DELETE /v1/workspace/:slug/delete-chats       delete chats by id
+  //  - GET    /v1/workspace/:slug/idle-sessions       list API sessions with no recent activity
+  //  - DELETE /v1/workspace/:slug/purge-session-chats delete chats by API session id
   //  - POST   /v1/workspace/:slug/parse-file         parse a file for a chat session ("Ask doc")
   //  - DELETE /v1/workspace/:slug/delete-parsed-files delete parsed session files by id
   // ---------------------------------------------------------------------------
@@ -1178,6 +1180,74 @@ function apiWorkspaceEndpoints(app) {
         });
 
         response.sendStatus(200).end();
+      } catch (e) {
+        console.error(e.message, e);
+        response.sendStatus(500).end();
+      }
+    }
+  );
+
+  // Read only. Query: ?idleHours=24
+  app.get(
+    "/v1/workspace/:slug/idle-sessions",
+    [validApiKey],
+    async (request, response) => {
+      try {
+        const { slug = "" } = request.params;
+        const idleHours = Number(request.query.idleHours);
+        const workspace = await Workspace.get({ slug });
+        if (!workspace || !Number.isFinite(idleHours) || idleHours < 1) {
+          response.sendStatus(400).end();
+          return;
+        }
+
+        const sessions = await WorkspaceChats.idleApiSessions(
+          workspace.id,
+          new Date(Date.now() - idleHours * 60 * 60 * 1000)
+        );
+        response.status(200).json({ sessions });
+      } catch (e) {
+        console.error(e.message, e);
+        response.sendStatus(500).end();
+      }
+    }
+  );
+
+  // Body: { sessionIds: string[] (max 500), dryRun: boolean }
+  // Deletes only the given sessions. Only counts unless dryRun is false.
+  app.delete(
+    "/v1/workspace/:slug/purge-session-chats",
+    [validApiKey],
+    async (request, response) => {
+      try {
+        const { slug = "" } = request.params;
+        const { sessionIds, dryRun = true } = reqBody(request);
+        const workspace = await Workspace.get({ slug });
+        if (
+          !workspace ||
+          typeof dryRun !== "boolean" ||
+          !Array.isArray(sessionIds) ||
+          sessionIds.length > 500 ||
+          !sessionIds.every((id) => typeof id === "string" && id.length > 0)
+        ) {
+          response.sendStatus(400).end();
+          return;
+        }
+
+        const chatCount = await WorkspaceChats.purgeApiSessions({
+          workspaceId: workspace.id,
+          sessionIds,
+          dryRun,
+        });
+
+        if (!dryRun && chatCount > 0) {
+          await EventLogs.logEvent("api_workspace_session_chats_purged", {
+            workspaceName: workspace?.name || "Unknown Workspace",
+            chatCount,
+          });
+        }
+
+        response.status(200).json({ dryRun, chatCount });
       } catch (e) {
         console.error(e.message, e);
         response.sendStatus(500).end();

@@ -203,6 +203,53 @@ const WorkspaceChats = {
     }
   },
 
+  /**
+   * RagmyAI: list the developer API sessions of one workspace that had no
+   * activity since `idleBefore`. Read only.
+   * @param {number} workspaceId
+   * @param {Date} idleBefore
+   * @returns {Promise<{sessionId: string, lastActivityAt: Date, chatCount: number}[]>}
+   */
+  idleApiSessions: async function (workspaceId, idleBefore) {
+    // Prisma ignores undefined filters, so a missing id would match every workspace.
+    if (!Number.isInteger(workspaceId)) throw new Error("Invalid workspaceId");
+    const groups = await prisma.workspace_chats.groupBy({
+      by: ["api_session_id"],
+      where: { workspaceId, api_session_id: { not: null } },
+      _max: { lastUpdatedAt: true },
+      _count: { id: true },
+    });
+    return groups
+      .filter(({ _max }) => _max.lastUpdatedAt < idleBefore)
+      .map(({ api_session_id, _max, _count }) => ({
+        sessionId: api_session_id,
+        lastActivityAt: _max.lastUpdatedAt,
+        chatCount: _count.id,
+      }));
+  },
+
+  /**
+   * RagmyAI: delete the chats of the given developer API sessions, and nothing else.
+   * Unlike `delete`, this throws on a database error so the caller can retry.
+   * @param {Object} opts
+   * @param {number} opts.workspaceId
+   * @param {string[]} opts.sessionIds
+   * @param {boolean} [opts.dryRun] - when true, only counts.
+   * @returns {Promise<number>} number of chats deleted (or counted)
+   */
+  purgeApiSessions: async function ({
+    workspaceId,
+    sessionIds,
+    dryRun = true,
+  }) {
+    if (!Number.isInteger(workspaceId)) throw new Error("Invalid workspaceId");
+    if (!Array.isArray(sessionIds)) throw new Error("Invalid sessionIds");
+
+    const where = { workspaceId, api_session_id: { in: sessionIds } };
+    if (dryRun) return await prisma.workspace_chats.count({ where });
+    return (await prisma.workspace_chats.deleteMany({ where })).count;
+  },
+
   where: async function (
     clause = {},
     limit = null,
